@@ -8,6 +8,8 @@
 
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { readFileSync } from "node:fs";
+import { REPO_ROOT } from "../config.js";
 import {
   MAX_MESSAGE_BYTES,
   PROTOCOL_VERSION,
@@ -17,25 +19,68 @@ import {
 } from "../../../shared/protocol.js";
 import { validateMission } from "../../../shared/mission.js";
 import { Ros2Link } from "../bridge/ros2-link.js";
+import { MavlinkLink } from "../bridge/mavlink-link.js";
 import { createHttpServer } from "../http/server.js";
 import { createRoutes } from "../http/routes.js";
 import { createLogger } from "../logger.js";
-import { MissionStore } from "../mission/store.js";
 import { Recorder } from "../recorder/recorder.js";
 import { SafetyGuard } from "../safety/guard.js";
 import { Simulator } from "../sim/simulator.js";
 import { StateHub } from "../state/hub.js";
 import { createWebSocketHub } from "../ws/hub.js";
+import { createAuthContext } from "../../../enterprise/auth/context.js";
+import { createMissionStore } from "../../../enterprise/store/postgres.js";
+import { FleetManager } from "../../../enterprise/fleet/fleet.js";
+import { Metrics } from "../../../enterprise/obs/metrics.js";
+import { PluginRegistry } from "../../../enterprise/plugins/registry.js";
+import { ScenarioRunner } from "../../../enterprise/scenarios/scenarios.js";
+import {
+  EnvironmentService,
+  MockProvider,
+  OpenWeatherProvider,
+  AdsBProvider,
+  UtmProvider,
+} from "../../../enterprise/providers/index.js";
 
 /** Build the runtime application graph without opening sockets. */
 export async function createApp(config) {
   const logger = createLogger(config.logLevel).child("gcs");
-  const missionStore = new MissionStore({
+  const metrics = new Metrics();
+  const auth = await createAuthContext(config, logger.child("auth"));
+  const missionStore = await createMissionStore({
+    databaseUrl: config.databaseUrl,
     file: path.join(config.dataDir, "missions.json"),
     home: config.sim.home,
     logger: logger.child("missions"),
   });
-  await missionStore.init();
+
+  const plugins = new PluginRegistry({ logger: logger.child("plugins") });
+  const environment = new EnvironmentService({
+    providers: [
+      new MockProvider(),
+      new OpenWeatherProvider({
+        apiKey: config.environment.weatherKey,
+        lat: config.environment.weatherLat,
+        lon: config.environment.weatherLon,
+      }),
+      new AdsBProvider({ url: config.environment.adsbUrl }),
+      new UtmProvider({ ceilingM: config.limits.maxAltRel }),
+    ],
+  });
+
+  const fleet = config.fleet.enabled
+    ? new FleetManager({
+        limits: config.limits,
+        simHome: config.sim.home,
+        version: config.version,
+        logger: logger.child("fleet"),
+        onAction: (vehicle, action) => {
+          emitEvent("warning", `safety.${action.code}`, `Safety automation (${vehicle.id})`, action.reason);
+          vehicle.hub.recordEvent("warning", `safety.${action.code}`, "Safety automation", action.reason);
+        },
+      })
+    : null;
+  const scenarios = fleet ? new ScenarioRunner({ fleet, logger: logger.child("scenario") }) : null;
 
   const recorder = new Recorder({
     dir: path.join(config.dataDir, "recordings"),
@@ -46,7 +91,7 @@ export async function createApp(config) {
 
   let sim = null;
   let link = null;
-  let source = config.source === "sim" ? "sim" : "ros2";
+  let source = config.source === "sim" ? "sim" : config.source === "mavlink" ? "mavlink" : "ros2";
 
   const createSimulator = () =>
     new Simulator({
@@ -54,6 +99,13 @@ export async function createApp(config) {
       limits: config.limits,
       seed: config.sim.seed,
       logger: logger.child("sim"),
+    });
+
+  const createMavlink = () =>
+    new MavlinkLink({
+      url: config.mavlink.url,
+      targetSystem: config.mavlink.targetSystem,
+      logger: logger.child("mavlink"),
     });
 
   if (config.source === "sim") {
@@ -69,6 +121,12 @@ export async function createApp(config) {
       );
     }
     source = "ros2";
+  } else if (config.source === "mavlink") {
+    if (!config.mavlink.url) {
+      throw new Error("PX4_SOURCE=mavlink requires MAVLINK_URL (e.g. tcp://127.0.0.1:5760).");
+    }
+    link = createMavlink();
+    source = "mavlink";
   } else {
     link = new Ros2Link({ url: config.ros2.url, logger: logger.child("ros2") });
     const connected = await link.waitUntilConnected(config.ros2.connectTimeoutMs);
@@ -78,11 +136,17 @@ export async function createApp(config) {
     } else {
       link.stop();
       link = null;
-      sim = createSimulator();
-      source = "sim";
-      logger.info(
-        "Telemetry source: built-in simulator (no ROS 2 gateway detected). Set PX4_SOURCE=ros2 to require the gateway.",
-      );
+      if (config.mavlink.url) {
+        link = createMavlink();
+        source = "mavlink";
+        logger.info("Telemetry source: MAVLink", { url: config.mavlink.url });
+      } else {
+        sim = createSimulator();
+        source = "sim";
+        logger.info(
+          "Telemetry source: built-in simulator (no ROS 2 gateway detected). Set PX4_SOURCE=ros2 or mavlink to require a link.",
+        );
+      }
     }
   }
 
@@ -126,6 +190,12 @@ export async function createApp(config) {
         `Safety automation: ${String(action.action).toUpperCase()}`,
         action.reason,
       );
+      auth.audit.record({
+        actor: "system",
+        action: `safety.${action.code}`,
+        result: "automation",
+        meta: { command: action.action, reason: action.reason },
+      });
       dispatch(action.action, { reason: action.reason }, { origin: "safety" }).catch(
         (error) => logger.error("Safety action failed", { error: error.message }),
       );
@@ -171,6 +241,12 @@ export async function createApp(config) {
       action,
       origin: meta.origin ?? "operator",
       ...(Object.keys(clean).length ? { params: clean } : {}),
+    });
+    metrics.inc("kestrel_commands_total", 1, { action, origin: meta.origin ?? "operator" });
+    auth.audit.record({
+      actor: meta.origin === "safety" ? "system" : meta.actor ?? "operator",
+      action: `command.${action}`,
+      target: meta.vehicleId ?? "default",
     });
 
     if (sim) {
@@ -258,6 +334,13 @@ export async function createApp(config) {
   // Transports
   // ---------------------------------------------------------------------
 
+  let openapi = { openapi: "3.0.0", info: { title: "Kestrel GCS", version: config.version }, paths: {} };
+  try {
+    openapi = JSON.parse(readFileSync(path.join(REPO_ROOT, "openapi", "openapi.json"), "utf8"));
+  } catch {
+    // keep the minimal stub when the spec file is absent
+  }
+
   const routes = createRoutes({
     config,
     hub,
@@ -273,11 +356,20 @@ export async function createApp(config) {
     getClientCount: () => ws?.count() ?? 0,
     gatewayState: () =>
       sim ? "simulated" : link?.connected ? "connected" : "offline",
+    auth,
+    fleet,
+    environment,
+    metrics,
+    plugins,
+    scenarios,
+    openapi,
   });
   const routedServer = createHttpServer({
     config,
     logger: logger.child("http"),
     routes,
+    auth,
+    metrics,
   });
 
   ws = createWebSocketHub({
@@ -285,7 +377,33 @@ export async function createApp(config) {
     path: "/ws",
     maxPayload: MAX_MESSAGE_BYTES,
     logger: logger.child("ws"),
-    onConnection: (socket) => {
+    onConnection: (socket, request) => {
+      let role = "admin";
+      if (auth.enabled) {
+        let token = null;
+        try {
+          token = new URL(request.url, "http://localhost").searchParams.get("token");
+        } catch {
+          token = null;
+        }
+        const resolved = token ? auth.authenticateToken(token) : null;
+        if (!resolved) {
+          auth.audit.record({ actor: "anonymous", action: "ws.connect", result: "failure" });
+          ws.send(socket, {
+            t: "ack",
+            ok: false,
+            error: { code: "unauthorized", message: "A valid token query parameter is required." },
+          });
+          socket.close(1008, "Unauthorized");
+          return;
+        }
+        socket.auth = resolved;
+        role = resolved.user.role;
+        auth.audit.record({ actor: resolved.user.id, action: "ws.connect", result: "success" });
+      } else {
+        socket.role = role;
+      }
+      socket.role = role;
       ws.send(socket, {
         t: "hello",
         protocol: PROTOCOL_VERSION,
@@ -293,9 +411,11 @@ export async function createApp(config) {
         source: hub.source,
         sim: hub.sim,
         version: config.version,
+        role,
+        auth: auth.enabled,
       });
       ws.send(socket, { t: "snapshot", data: hub.snapshot() });
-      logger.info("Dashboard connected", { clients: ws.count() });
+      logger.info("Dashboard connected", { clients: ws.count(), role });
     },
     onMessage: (socket, data) => handleSocketMessage(socket, data),
     onClose: () => {
@@ -347,6 +467,29 @@ export async function createApp(config) {
     }
 
     const ackId = message.id;
+    const role = socket.role ?? "admin";
+    const requiredCapability =
+      message.t === "cmd"
+        ? auth.capabilityForAction(message.action)
+        : {
+            "mission.save": "mission.write",
+            "mission.run": "command.mission",
+            "record.start": "recording.write",
+            "record.stop": "recording.write",
+            "sim.inject": "sim.fault",
+          }[message.t];
+    if (auth.enabled && requiredCapability && !auth.authorize(role, requiredCapability)) {
+      auth.audit.record({
+        actor: socket.auth?.user?.id ?? "unknown",
+        action: `ws.${message.t}`,
+        result: "failure",
+      });
+      ws.send(socket, makeAck(ackId, {
+        ok: false,
+        error: { code: "forbidden", message: "Your role cannot perform this action." },
+      }));
+      return;
+    }
     try {
       switch (message.t) {
         case "cmd": {
@@ -505,6 +648,16 @@ export async function createApp(config) {
     });
   }
 
+  if (fleet) {
+    fleet.registerExternal("default", {
+      label: "Primary aircraft",
+      source,
+      hub,
+      dispatch,
+    });
+    logger.info("Fleet mode enabled", { vehicles: fleet.list().length });
+  }
+
   function startLoops() {
     if (sim) {
       const tickMs = Math.max(5, Math.round(1000 / config.sim.tickHz));
@@ -604,11 +757,14 @@ export async function createApp(config) {
         });
       });
       port = routedServer.address().port;
+      await plugins.initAll({ hub, config, logger });
       startLoops();
+      const scheme = config.tls?.cert && config.tls?.key ? "https" : "http";
       const host = config.host === "0.0.0.0" ? "localhost" : config.host;
       logger.info("Kestrel GCS ready", {
-        dashboard: `http://${host}:${port}`,
+        dashboard: `${scheme}://${host}:${port}`,
         source: hub.source,
+        auth: auth.enabled,
         dataDir: config.dataDir,
       });
       return app;
@@ -621,8 +777,13 @@ export async function createApp(config) {
       } catch {
         // Never block shutdown on socket cleanup.
       }
+      scenarios?.stop();
+      fleet?.stopAll();
       link?.stop();
       await recorder.stop().catch(() => {});
+      await plugins.disposeAll().catch(() => {});
+      await auth.audit.close?.().catch?.(() => {});
+      await missionStore.close?.().catch?.(() => {});
       await new Promise((resolve) => {
         routedServer.close(() => resolve());
         routedServer.closeAllConnections?.();

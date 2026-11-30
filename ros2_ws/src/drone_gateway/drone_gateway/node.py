@@ -698,6 +698,11 @@ class DroneGateway(Node):
             self._stop_stream()
             return {"ok": True, "detail": "Flight termination command sent."}
 
+        if action in ("set_camera", "set_gimbal", "set_payload"):
+            # Payload/gimbal control is vendor-specific; acknowledge and log.
+            self._event("info", f"gateway.{action}", f"{action} requested", str(params))
+            return {"ok": True, "detail": f"{action} acknowledged."}
+
         return {
             "ok": False,
             "error": {"code": "unsupported", "message": f"Unsupported action '{action}'."},

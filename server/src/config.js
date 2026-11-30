@@ -1,6 +1,9 @@
 /**
  * Configuration is environment-first with safe defaults, resolved once at
  * startup so every module receives an explicit, validated config object.
+ *
+ * Enterprise switches are opt-in and default to the single-node lab behaviour,
+ * so the demo and the existing tests are unaffected unless enabled.
  */
 
 import path from "node:path";
@@ -21,26 +24,64 @@ function bool(value, fallback) {
   return /^(1|true|yes|on)$/i.test(String(value));
 }
 
+function resolvePath(root, value) {
+  return value ? path.resolve(root, value) : null;
+}
+
 /**
  * Build the runtime configuration.
  * @param {Record<string, string|undefined>} [env]
  */
 export function loadConfig(env = process.env) {
-  const source = ["auto", "sim", "ros2"].includes(env.PX4_SOURCE)
+  const source = ["auto", "sim", "ros2", "mavlink"].includes(env.PX4_SOURCE)
     ? env.PX4_SOURCE
     : "auto";
+  const dataDir = path.resolve(REPO_ROOT, env.DATA_DIR || ".data");
 
   return {
     version: VERSION,
     host: env.HOST || "0.0.0.0",
     port: number(env.PORT, 8080),
-    dataDir: path.resolve(REPO_ROOT, env.DATA_DIR || ".data"),
+    dataDir,
     webDir: path.resolve(REPO_ROOT, env.WEB_DIR || "web/dist"),
     source,
     logLevel: env.LOG_LEVEL || "info",
     ros2: {
       url: env.ROS2_WS_URL || "ws://127.0.0.1:8765",
       connectTimeoutMs: 1500,
+    },
+    mavlink: {
+      url: env.MAVLINK_URL || null,
+      targetSystem: number(env.MAVLINK_TARGET_SYSTEM, 1),
+    },
+    tls: {
+      cert: resolvePath(REPO_ROOT, env.TLS_CERT),
+      key: resolvePath(REPO_ROOT, env.TLS_KEY),
+    },
+    databaseUrl: env.DATABASE_URL || null,
+    auth: {
+      enabled: bool(env.AUTH_ENABLED, false),
+      secret: env.AUTH_SECRET || "dev-only-change-me-please-32chars",
+      ttlSeconds: number(env.AUTH_TTL_SECONDS, 3600),
+      usersFile: path.join(dataDir, "users.json"),
+      bootstrap: {
+        username: env.AUTH_ADMIN_USER || "admin",
+        password: env.AUTH_ADMIN_PASSWORD || "",
+        role: "admin",
+      },
+    },
+    audit: {
+      enabled: bool(env.AUDIT_ENABLED, bool(env.AUTH_ENABLED, false)),
+      dir: path.join(dataDir, "audit"),
+    },
+    fleet: {
+      enabled: bool(env.FLEET_ENABLED, false),
+    },
+    environment: {
+      weatherKey: env.WEATHER_API_KEY || null,
+      weatherLat: number(env.WEATHER_LAT, 47.397742),
+      weatherLon: number(env.WEATHER_LON, 8.545594),
+      adsbUrl: env.ADSB_URL || null,
     },
     limits: {
       ...SAFETY_DEFAULTS,

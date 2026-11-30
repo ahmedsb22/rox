@@ -28,6 +28,9 @@ export const ACTIONS = Object.freeze([
   "mission.resume",
   "mission.stop",
   "terminate",
+  "set_camera",
+  "set_gimbal",
+  "set_payload",
 ]);
 
 export const SIM_FAULTS = Object.freeze([
@@ -133,6 +136,17 @@ export function validateCommand(action, params = {}, ctx = {}) {
         );
       }
       return ok({ action, params: {} });
+    }
+
+    case "set_camera":
+    case "set_gimbal":
+    case "set_payload": {
+      const clean = {};
+      if (p.mode !== undefined) clean.mode = String(p.mode).slice(0, 32);
+      if (p.value !== undefined && Number.isFinite(Number(p.value))) {
+        clean.value = Number(p.value);
+      }
+      return ok({ action, params: clean });
     }
 
     case "mission.start": {

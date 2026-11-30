@@ -344,6 +344,14 @@ export class Simulator {
         return { ok: true, detail: "Flight terminated: motors stopped." };
       }
 
+      case "set_camera":
+      case "set_gimbal":
+      case "set_payload":
+        return {
+          ok: true,
+          detail: `${action} accepted (simulated payload bus).`,
+        };
+
       default:
         return this.#refuse("unsupported", `The simulator cannot execute "${action}".`);
     }
