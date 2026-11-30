@@ -44,7 +44,14 @@ EOF
 fi
 
 log "Initialising pinned submodules (NuttX, uXRCE-DDS, mavlink, Gazebo assets)"
-git -C "$PX4_DIR" submodule update --init --recursive --depth 1
+# A previous interrupted clone can leave stale git index.lock files that block
+# submodule checkout. Remove them, then retry once.
+find "$PX4_DIR/.git/modules" -name index.lock -delete 2>/dev/null || true
+if ! git -C "$PX4_DIR" submodule update --init --recursive --depth 1; then
+  warn "Submodule update hit a stale lock; cleaning and retrying once."
+  find "$PX4_DIR/.git/modules" -name index.lock -delete 2>/dev/null || true
+  git -C "$PX4_DIR" submodule update --init --recursive --depth 1
+fi
 
 for path in \
   src/modules/mavlink/mavlink \

@@ -18,8 +18,11 @@ fi
 [[ -n "$ROS_DISTRO" && -f "/opt/ros/$ROS_DISTRO/setup.bash" ]] \
   || die "ROS 2 is not installed. Run infra/setup/provision-ubuntu.sh first."
 
+# ROS 2 setup scripts reference unset variables; disable nounset while sourcing.
+set +u
 # shellcheck disable=SC1090
 source "/opt/ros/$ROS_DISTRO/setup.bash"
+set -u
 
 if [[ ! -d "$WS/src/px4_msgs/.git" ]]; then
   log "Cloning px4_msgs ($PX4_MSGS_BRANCH) - it must match your PX4 version"

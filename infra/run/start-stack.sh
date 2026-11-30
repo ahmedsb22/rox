@@ -54,10 +54,13 @@ if [[ ! -d "$ROOT/node_modules" ]]; then
 fi
 
 mkdir -p "$LOG_DIR"
+# ROS 2 setup scripts reference unset variables; disable nounset while sourcing.
+set +u
 # shellcheck disable=SC1090
 source "/opt/ros/$ROS_DISTRO/setup.bash"
 # shellcheck disable=SC1091
 source "$ROOT/ros2_ws/install/setup.bash"
+set -u
 
 PX4_PID=""
 AGENT_PID=""
