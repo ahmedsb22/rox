@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Build output
+web/dist/
+*.tsbuildinfo
+
+# Runtime data (missions, flight recordings, logs)
+.data/
+
+# Environment
+.env
+.env.local
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+
+# Vendored upstream sources are not part of this project's history
+PX4-Autopilot-main/
+ros2-rolling/
+.px4/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# Tooling caches
+.eslintcache
+.cache/
+
+# Kilo agent local state (never commit)
+.kilo/

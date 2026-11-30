@@ -1,0 +1,23 @@
+{
+  "name": "kestrel-gcs",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kestrel GCS - PX4 SITL / ROS 2 mission control with a safety supervisor and flight recorder",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --workspace web",
+    "start": "node --env-file-if-exists=.env server/src/index.js",
+    "test": "node --test \"server/test/*.test.js\"",
+    "typecheck": "tsc -p web/tsconfig.json --noEmit",
+    "verify": "node scripts/verify.mjs",
+    "check": "npm run test && npm run typecheck && npm run build"
+  }
+}
