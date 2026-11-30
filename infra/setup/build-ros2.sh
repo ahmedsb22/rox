@@ -39,8 +39,13 @@ fi
 
 log "Building drone_msgs + drone_gateway"
 cd "$WS"
+# console_direct+ avoids a colcon-parallel-executor crash on the fancy status
+# line ("can't multiply sequence by non-int of type 'NoneType'"); COLUMNS gives
+# the status handler a valid width on non-tty/WSL terminals.
+export COLUMNS="${COLUMNS:-120}"
 colcon build --symlink-install --packages-up-to drone_gateway \
-  --cmake-args -DCMAKE_BUILD_TYPE=Release
+  --cmake-args -DCMAKE_BUILD_TYPE=Release \
+  --event-handlers console_direct+
 
 log "Gateway built. Source it with:"
 echo "  source $WS/install/setup.bash"
