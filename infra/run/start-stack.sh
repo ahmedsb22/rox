@@ -30,8 +30,11 @@ fi
   || die "ROS 2 not found. Run infra/setup/provision-ubuntu.sh, then open a new shell."
 [[ -f "$ROOT/ros2_ws/install/setup.bash" ]] \
   || die "Gateway is not built. Run: bash infra/setup/build-ros2.sh"
-command -v MicroXRCEAgent >/dev/null \
-  || die "MicroXRCEAgent is not on PATH. Install micro-ros-agent (snap) or see docs/SETUP-SITL.md."
+# The micro-ROS agent is named MicroXRCEAgent (native) or micro-ros-agent (snap).
+export PATH="$PATH:/snap/bin"
+AGENT_BIN="$(command -v MicroXRCEAgent || command -v micro-ros-agent || true)"
+[[ -n "$AGENT_BIN" ]] \
+  || die "micro-ROS agent not found. Install micro-ros-agent (snap) or see docs/SETUP-SITL.md. Ensure /snap/bin is on PATH."
 
 if [[ ! -x "$PX4_DIR/build/px4_sitl_default/bin/px4" && ! -d "$PX4_DIR/.git" ]]; then
   cat >&2 <<EOF
@@ -76,8 +79,8 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-log "Starting MicroXRCEAgent on udp4:$AGENT_PORT"
-MicroXRCEAgent udp4 -p "$AGENT_PORT" >"$LOG_DIR/agent.log" 2>&1 &
+log "Starting micro-ROS agent ($AGENT_BIN) on udp4:$AGENT_PORT"
+"$AGENT_BIN" udp4 -p "$AGENT_PORT" >"$LOG_DIR/agent.log" 2>&1 &
 AGENT_PID=$!
 
 log "Starting PX4 SITL ($PX4_SIM_MODEL, headless=$HEADLESS)"
