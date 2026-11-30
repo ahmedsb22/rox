@@ -1,0 +1,110 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Kestrel GCS API",
+    "version": "1.0.0",
+    "description": "Mission control for a PX4 drone: telemetry, commands, missions, fleet, audit and operations endpoints."
+  },
+  "servers": [{ "url": "http://localhost:8080" }],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+    }
+  },
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Health and source status",
+        "security": [],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "Authenticate and receive a JWT",
+        "security": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["username", "password"],
+                "properties": {
+                  "username": { "type": "string" },
+                  "password": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Token issued" },
+          "401": { "description": "Invalid credentials" }
+        }
+      }
+    },
+    "/api/state": {
+      "get": {
+        "summary": "Full vehicle snapshot",
+        "parameters": [{ "name": "history", "in": "query", "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/commands": {
+      "post": {
+        "summary": "Execute a flight command",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["action"],
+                "properties": {
+                  "action": { "type": "string" },
+                  "params": { "type": "object" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Accepted" },
+          "403": { "description": "Role not permitted" },
+          "409": { "description": "Rejected by vehicle" }
+        }
+      }
+    },
+    "/api/missions": {
+      "get": { "summary": "List missions", "responses": { "200": { "description": "OK" } } },
+      "post": { "summary": "Save a mission", "responses": { "200": { "description": "Saved" } } }
+    },
+    "/api/fleet": {
+      "get": { "summary": "List fleet vehicles", "responses": { "200": { "description": "OK" } } },
+      "post": { "summary": "Add a simulator vehicle", "responses": { "200": { "description": "Added" } } }
+    },
+    "/api/vehicles/{id}/state": {
+      "get": {
+        "summary": "Per-vehicle snapshot",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" }, "404": { "description": "Unknown vehicle" } }
+      }
+    },
+    "/api/audit": {
+      "get": {
+        "summary": "Query the audit trail",
+        "parameters": [{ "name": "limit", "in": "query", "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/environment": {
+      "get": { "summary": "Weather, traffic and airspace", "responses": { "200": { "description": "OK" } } }
+    },
+    "/api/metrics": {
+      "get": { "summary": "Prometheus metrics", "responses": { "200": { "description": "OK" } } }
+    },
+    "/api/recordings": {
+      "get": { "summary": "List flight recordings", "responses": { "200": { "description": "OK" } } }
+    }
+  }
+}

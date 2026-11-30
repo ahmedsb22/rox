@@ -1,0 +1,39 @@
+# Kestrel GCS with optional PostgreSQL durable store.
+# Quick start:  docker compose up --build
+services:
+  gcs:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8080
+      PX4_SOURCE: sim
+      LOG_LEVEL: info
+      # Enable enterprise features:
+      AUTH_ENABLED: "true"
+      AUTH_SECRET: change-me-to-a-long-random-secret
+      AUTH_ADMIN_USER: admin
+      AUTH_ADMIN_PASSWORD: change-me-now
+      FLEET_ENABLED: "true"
+      DATABASE_URL: postgres://kestrel:kestrel@kestrel-db:5432/kestrel
+    depends_on:
+      kestrel-db:
+        condition: service_healthy
+
+  kestrel-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: kestrel
+      POSTGRES_PASSWORD: kestrel
+      POSTGRES_DB: kestrel
+    volumes:
+      - kestrel-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kestrel"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  kestrel-data:
