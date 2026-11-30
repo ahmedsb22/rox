@@ -295,6 +295,28 @@ export function FlightControls({
         </div>
       </details>
 
+      <details className="sim-faults">
+        <summary>Payload &amp; gimbal</summary>
+        <p className="muted">
+          Vendor-specific controls. Commands are validated and acknowledged by the
+          hub; unsupported payloads are logged, never executed blindly.
+        </p>
+        <div className="fault-grid">
+          <button type="button" className="btn btn-ghost" onClick={() => onCommand("set_camera", { mode: "photo" })}>
+            Camera: photo
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => onCommand("set_camera", { mode: "video" })}>
+            Camera: video
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => onCommand("set_gimbal", { value: 0 })}>
+            Gimbal: level
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => onCommand("set_payload", { mode: "drop" })}>
+            Payload: drop
+          </button>
+        </div>
+      </details>
+
       {sim ? (
         <details className="sim-faults">
           <summary>Simulation faults</summary>

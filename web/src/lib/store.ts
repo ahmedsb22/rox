@@ -21,10 +21,28 @@ import type {
 
 const HISTORY_LIMIT = 600;
 const ONBOARDED_KEY = "kestrel.onboarded";
+const TOKEN_KEY = "kestrel.token";
+const LOCALE_KEY = "kestrel.locale";
+
+function storedToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storedLocale(): "en" | "fr" {
+  try {
+    return window.localStorage.getItem(LOCALE_KEY) === "fr" ? "fr" : "en";
+  } catch {
+    return "en";
+  }
+}
 
 export interface GcsState {
   connection: ConnectionState;
-  source: "sim" | "ros2" | "unknown";
+  source: "sim" | "ros2" | "mavlink" | "unknown";
   sim: boolean;
   version: string;
   snapshot: Snapshot | null;
@@ -38,6 +56,9 @@ export interface GcsState {
   planMode: boolean;
   follow: boolean;
   helpOpen: boolean;
+  role: string;
+  locale: "en" | "fr";
+  authEnabled: boolean;
 }
 
 type WireMessage = {
@@ -68,6 +89,9 @@ const initialState: GcsState = {
   planMode: false,
   follow: true,
   helpOpen: false,
+  role: "admin",
+  locale: storedLocale(),
+  authEnabled: false,
 };
 
 let toastSeq = 0;
@@ -119,9 +143,11 @@ class GcsStore {
   private open() {
     if (this.socket && this.socket.readyState <= WebSocket.OPEN) return;
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+    const token = storedToken();
+    const query = token ? `?token=${encodeURIComponent(token)}` : "";
     let socket: WebSocket;
     try {
-      socket = new WebSocket(`${protocol}://${window.location.host}/ws`);
+      socket = new WebSocket(`${protocol}://${window.location.host}/ws${query}`);
     } catch {
       this.scheduleReconnect();
       return;
@@ -199,9 +225,16 @@ class GcsStore {
     switch (message.t) {
       case "hello": {
         this.patch({
-          source: message.source === "ros2" ? "ros2" : "sim",
+          source:
+            message.source === "ros2"
+              ? "ros2"
+              : message.source === "mavlink"
+                ? "mavlink"
+                : "sim",
           sim: Boolean(message.sim),
           version: typeof message.version === "string" ? message.version : "",
+          role: typeof message.role === "string" ? message.role : "admin",
+          authEnabled: Boolean(message.auth),
           connection: "open",
         });
         break;
@@ -294,6 +327,10 @@ class GcsStore {
     if (message.id) this.pending.delete(message.id);
 
     if (!message.ok) {
+      if (message.error?.code === "unauthorized") {
+        if (hasStorage()) window.localStorage.removeItem(TOKEN_KEY);
+        this.patch({ authEnabled: true, role: "viewer" });
+      }
       const firstDetail = Array.isArray(message.error?.details)
         ? message.error.details[0]?.message
         : undefined;
@@ -389,6 +426,60 @@ class GcsStore {
   completeOnboarding() {
     if (hasStorage()) window.localStorage.setItem(ONBOARDED_KEY, "1");
     this.patch({ onboarded: true, helpOpen: false });
+  }
+
+  setLocale(locale: "en" | "fr") {
+    if (hasStorage()) window.localStorage.setItem(LOCALE_KEY, locale);
+    this.patch({ locale });
+  }
+
+  get canFly(): boolean {
+    return this.state.role !== "viewer";
+  }
+
+  get hasToken(): boolean {
+    return Boolean(storedToken());
+  }
+
+  async login(username: string, password: string): Promise<boolean> {
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const body = await response.json();
+      if (!response.ok || !body.token) {
+        this.toast("error", "Sign-in failed", body.error?.message ?? "Invalid credentials.");
+        return false;
+      }
+      if (hasStorage()) window.localStorage.setItem(TOKEN_KEY, body.token);
+      this.patch({ role: body.role ?? "operator", authEnabled: true });
+      this.reconnect();
+      return true;
+    } catch {
+      this.toast("error", "Sign-in failed", "The hub is unreachable.");
+      return false;
+    }
+  }
+
+  logout() {
+    if (hasStorage()) window.localStorage.removeItem(TOKEN_KEY);
+    this.patch({ role: "viewer", authEnabled: false });
+    this.reconnect();
+  }
+
+  private reconnect() {
+    if (this.socket) {
+      try {
+        this.socket.close();
+      } catch {
+        // already closed
+      }
+    }
+    this.socket = null;
+    this.patch({ connection: "connecting" });
+    this.open();
   }
 
   get home(): HomePoint | null {

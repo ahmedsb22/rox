@@ -33,7 +33,7 @@ export interface MissionProgress {
 
 export interface Telemetry {
   t: number;
-  source: "sim" | "ros2";
+  source: "sim" | "ros2" | "mavlink";
   sim?: boolean;
   armed: boolean;
   mode: string;
@@ -165,7 +165,7 @@ export interface Snapshot {
   uptimeS: number;
   revision: number;
   version: string;
-  source: "sim" | "ros2";
+  source: "sim" | "ros2" | "mavlink";
   sim: boolean;
   telemetry: Telemetry | null;
   mission: Mission | null;
@@ -197,7 +197,10 @@ export type CommandAction =
   | "mission.pause"
   | "mission.resume"
   | "mission.stop"
-  | "terminate";
+  | "terminate"
+  | "set_camera"
+  | "set_gimbal"
+  | "set_payload";
 
 export type SimFault =
   | "gps_loss"

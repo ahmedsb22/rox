@@ -2125,3 +2125,15 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* --- Sign-in overlay (enterprise auth) --- */
+.login-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 30%, rgba(67,211,255,0.08), rgba(5,8,13,0.92)); }
+.login-card { width: min(360px, 92vw); padding: 28px 26px; border: 1px solid #1d2a3d; border-radius: 16px;
+  background: linear-gradient(180deg, #0b1220, #080d16); display: grid; gap: 14px; }
+.login-card h1 { margin: 0; font-size: 18px; letter-spacing: 0.06em; text-transform: uppercase; }
+.login-brand { display: flex; flex-direction: column; gap: 2px; }
+.login-field { display: grid; gap: 6px; font-size: 12px; color: #93a7c0; }
+.login-field input { padding: 10px 12px; border-radius: 10px; border: 1px solid #22344a;
+  background: #050910; color: #e8f0fa; font: inherit; }
+.login-field input:focus { outline: 2px solid rgba(67,211,255,0.5); border-color: #2b6f8f; }

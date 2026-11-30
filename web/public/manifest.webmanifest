@@ -1,0 +1,14 @@
+{
+  "name": "Kestrel GCS — Mission Control",
+  "short_name": "Kestrel",
+  "description": "PX4 mission control with a safety supervisor and flight recorder.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#05080d",
+  "theme_color": "#05080d",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

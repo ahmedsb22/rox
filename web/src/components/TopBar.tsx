@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatClock, formatPct, modeLabel } from "@shared/format.js";
-import type { GcsState } from "../lib/store";
+import { roleLabel, t } from "../lib/i18n";
+import { store, type GcsState } from "../lib/store";
 import type { Telemetry } from "../lib/types";
 
 interface TopBarProps {
@@ -117,6 +118,11 @@ export function TopBar({ state, telemetry, onOpenHelp, onToggleRecord }: TopBarP
       </div>
 
       <div className="topbar-right">
+        {state.authEnabled ? (
+          <span className="demo-badge" title={t(state.locale, "brand.sub")}>
+            {roleLabel(state.locale, state.role)}
+          </span>
+        ) : null}
         {state.sim ? (
           <span className="demo-badge" title="Simulator mode: no real hardware">
             <span className="demo-dot" />
@@ -135,6 +141,15 @@ export function TopBar({ state, telemetry, onOpenHelp, onToggleRecord }: TopBarP
         >
           <span className="rec-dot" aria-hidden="true" />
           <span>{recording ? "REC" : "REC"}</span>
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => store.setLocale(state.locale === "en" ? "fr" : "en")}
+          aria-label="Toggle language"
+          title="Language / Langue"
+        >
+          {state.locale.toUpperCase()}
         </button>
         <button
           type="button"

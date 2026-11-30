@@ -3,6 +3,7 @@ import { formatDistance, formatDuration } from "@shared/format.js";
 import { ConfirmDialog, type ConfirmSpec } from "./components/ConfirmDialog";
 import { EventLog } from "./components/EventLog";
 import { FlightControls } from "./components/FlightControls";
+import { Login } from "./components/Login";
 import { MapView } from "./components/MapView";
 import { MissionPlanner } from "./components/MissionPlanner";
 import { Onboarding } from "./components/Onboarding";
@@ -29,6 +30,7 @@ export default function App() {
     linkLostMs: 3000,
   };
   const online = state.connection === "open";
+  const canFly = state.role !== "viewer";
 
   const home: HomePoint | null =
     telemetry?.home ?? snapshot?.mission?.home ?? snapshot?.config?.home ?? null;
@@ -233,7 +235,7 @@ export default function App() {
           <FlightControls
             telemetry={telemetry}
             limits={limits}
-            online={online}
+            online={online && canFly}
             missionValid={Boolean(verdict?.valid)}
             mission={draft}
             takeoffAlt={takeoffAlt}
@@ -319,6 +321,8 @@ export default function App() {
         onCancel={() => setConfirm(null)}
         onConfirm={(spec) => spec.onConfirm()}
       />
+
+      {state.authEnabled && !store.hasToken ? <Login /> : null}
 
       {!state.onboarded || state.helpOpen ? (
         <Onboarding
